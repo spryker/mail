@@ -254,6 +254,8 @@ class MailDependencyProvider extends AbstractBundleDependencyProvider
     }
 
     /**
+     * @api
+     *
      * @return array<\Spryker\Zed\MailExtension\Dependency\Plugin\MailTypeBuilderPluginInterface>
      */
     protected function getMailTypeBuilderPlugins(): array
