@@ -7,6 +7,7 @@
 
 namespace Spryker\Zed\Mail\Business\Model\Mailer;
 
+use Generated\Shared\Transfer\MailSenderTransfer;
 use Generated\Shared\Transfer\MailTransfer;
 
 interface MailHandlerInterface
@@ -17,4 +18,6 @@ interface MailHandlerInterface
      * @return void
      */
     public function handleMail(MailTransfer $mailTransfer);
+
+    public function getDefaultMailSender(): MailSenderTransfer;
 }

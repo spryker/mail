@@ -33,6 +33,7 @@ class MailBusinessFactory extends AbstractBusinessFactory
             $this->getMailTypeBuilderPlugins(),
             $this->getConfig(),
             $this->getMessengerFacade(),
+            $this->getMailSendStrategyPlugins(),
         );
     }
 
@@ -72,6 +73,14 @@ class MailBusinessFactory extends AbstractBusinessFactory
     public function getMailTypeBuilderPlugins(): array
     {
         return $this->getProvidedDependency(MailDependencyProvider::PLUGINS_MAIL_TYPE_BUILDER);
+    }
+
+    /**
+     * @return array<\Spryker\Zed\MailExtension\Dependency\Plugin\MailSendStrategyPluginInterface>
+     */
+    public function getMailSendStrategyPlugins(): array
+    {
+        return $this->getProvidedDependency(MailDependencyProvider::PLUGINS_MAIL_SEND_STRATEGY);
     }
 
     /**

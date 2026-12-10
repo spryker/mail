@@ -7,6 +7,7 @@
 
 namespace Spryker\Zed\Mail\Business;
 
+use Generated\Shared\Transfer\MailSenderTransfer;
 use Generated\Shared\Transfer\MailTransfer;
 
 interface MailFacadeInterface
@@ -14,8 +15,10 @@ interface MailFacadeInterface
     /**
      * Specification:
      * - Prepares the mail before send
-     * - Builds the needed MailTransfer by given MailType specification
-     * - Executes {@link Spryker\Zed\MailExtension\Dependency\Plugin\MailTypeBuilderPluginInterface} plugin stack.
+     * - Hands the mail as the caller passed it to the first applicable {@link \Spryker\Zed\MailExtension\Dependency\Plugin\MailSendStrategyPluginInterface}.
+     * - Does not execute the mail type builder plugins and the mail provider plugins for a mail a strategy plugin sends.
+     * - Builds the needed MailTransfer by given MailType specification when no strategy plugin is applicable.
+     * - Executes {@link Spryker\Zed\MailExtension\Dependency\Plugin\MailTypeBuilderPluginInterface} plugin stack when no strategy plugin is applicable.
      *
      * @api
      *
@@ -38,4 +41,13 @@ interface MailFacadeInterface
      * @return void
      */
     public function sendMail(MailTransfer $mailTransfer);
+
+    /**
+     * Specification:
+     * - Returns the default sender of the application, read from `MailConstants::SENDER_EMAIL` and `MailConstants::SENDER_NAME`.
+     * - {@link \Spryker\Zed\MailExtension\Dependency\Plugin\MailSendStrategyPluginInterface} plugins use it for a mail whose builder plugin or caller set no sender.
+     *
+     * @api
+     */
+    public function getDefaultMailSender(): MailSenderTransfer;
 }

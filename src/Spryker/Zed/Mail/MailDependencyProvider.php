@@ -77,6 +77,8 @@ class MailDependencyProvider extends AbstractBundleDependencyProvider
      */
     public const PLUGINS_MAIL_TYPE_BUILDER = 'PLUGINS_MAIL_TYPE_BUILDER';
 
+    public const string PLUGINS_MAIL_SEND_STRATEGY = 'PLUGINS_MAIL_SEND_STRATEGY';
+
     public const string FACADE_MESSENGER = 'FACADE_MESSENGER';
 
     /**
@@ -94,6 +96,7 @@ class MailDependencyProvider extends AbstractBundleDependencyProvider
         $container = $this->addMailer($container);
         $container = $this->addLocaleFacade($container);
         $container = $this->addMailTypeBuilderPlugins($container);
+        $container = $this->addMailSendStrategyPlugins($container);
         $container = $this->addMessengerFacade($container);
 
         return $container;
@@ -253,12 +256,31 @@ class MailDependencyProvider extends AbstractBundleDependencyProvider
         return $container;
     }
 
+    protected function addMailSendStrategyPlugins(Container $container): Container
+    {
+        $container->set(static::PLUGINS_MAIL_SEND_STRATEGY, function () {
+            return $this->getMailSendStrategyPlugins();
+        });
+
+        return $container;
+    }
+
     /**
      * @api
      *
      * @return array<\Spryker\Zed\MailExtension\Dependency\Plugin\MailTypeBuilderPluginInterface>
      */
     protected function getMailTypeBuilderPlugins(): array
+    {
+        return [];
+    }
+
+    /**
+     * @api
+     *
+     * @return array<\Spryker\Zed\MailExtension\Dependency\Plugin\MailSendStrategyPluginInterface>
+     */
+    protected function getMailSendStrategyPlugins(): array
     {
         return [];
     }

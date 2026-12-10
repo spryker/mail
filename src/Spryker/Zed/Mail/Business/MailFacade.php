@@ -7,6 +7,7 @@
 
 namespace Spryker\Zed\Mail\Business;
 
+use Generated\Shared\Transfer\MailSenderTransfer;
 use Generated\Shared\Transfer\MailTransfer;
 use Spryker\Zed\Kernel\Business\AbstractFacade;
 
@@ -43,5 +44,15 @@ class MailFacade extends AbstractFacade implements MailFacadeInterface
     public function sendMail(MailTransfer $mailTransfer)
     {
         $this->getFactory()->createMailer()->sendMail($mailTransfer);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * @api
+     */
+    public function getDefaultMailSender(): MailSenderTransfer
+    {
+        return $this->getFactory()->createMailHandler()->getDefaultMailSender();
     }
 }

@@ -16,6 +16,7 @@ use Spryker\Zed\Mail\Business\Model\Mail\Builder\MailBuilderInterface;
 use Spryker\Zed\Mail\Business\Model\Mail\MailTypeCollectionGetInterface;
 use Spryker\Zed\Mail\Business\Model\Provider\MailProviderCollectionGetInterface;
 use Spryker\Zed\Mail\MailConfig;
+use Spryker\Zed\MailExtension\Dependency\Plugin\MailSendStrategyPluginInterface;
 use Spryker\Zed\Messenger\Business\MessengerFacadeInterface;
 use Throwable;
 
@@ -26,6 +27,8 @@ class MailHandler implements MailHandlerInterface
     protected const string LOG_MESSAGE_MAIL_SEND_FAILED = 'Email sending failed. Error code: %s. Mail type: %s. Sender: %s. Recipients: %s. Exception: %s';
 
     protected const string GLOSSARY_KEY_MAIL_SEND_FAILED = 'mail.error.send_failed';
+
+    protected const string LOG_MESSAGE_MAIL_TYPE_NOT_REGISTERED = 'Mail type "%s" is not registered. The mail was not sent.';
 
     /**
      * @var \Spryker\Zed\Mail\Business\Model\Mail\Builder\MailBuilderInterface
@@ -57,11 +60,17 @@ class MailHandler implements MailHandlerInterface
     protected MessengerFacadeInterface $messengerFacade;
 
     /**
+     * @var array<\Spryker\Zed\MailExtension\Dependency\Plugin\MailSendStrategyPluginInterface>
+     */
+    protected array $mailSendStrategyPlugins;
+
+    /**
      * @param \Spryker\Zed\Mail\Business\Model\Mail\Builder\MailBuilderInterface $mailBuilder
      * @param \Spryker\Zed\Mail\Business\Model\Mail\MailTypeCollectionGetInterface $mailCollection
      * @param \Spryker\Zed\Mail\Business\Model\Provider\MailProviderCollectionGetInterface $mailProviderCollection
      * @param array<\Spryker\Zed\MailExtension\Dependency\Plugin\MailTypeBuilderPluginInterface> $mailTypeBuilderPlugins
      * @param \Spryker\Zed\Mail\MailConfig $config
+     * @param array<\Spryker\Zed\MailExtension\Dependency\Plugin\MailSendStrategyPluginInterface> $mailSendStrategyPlugins
      */
     public function __construct(
         MailBuilderInterface $mailBuilder,
@@ -70,6 +79,7 @@ class MailHandler implements MailHandlerInterface
         array $mailTypeBuilderPlugins,
         MailConfig $config,
         MessengerFacadeInterface $messengerFacade,
+        array $mailSendStrategyPlugins = [],
     ) {
         $this->mailBuilder = $mailBuilder;
         $this->mailTypeCollection = $mailCollection;
@@ -77,6 +87,7 @@ class MailHandler implements MailHandlerInterface
         $this->mailTypeBuilderPlugins = $mailTypeBuilderPlugins;
         $this->config = $config;
         $this->messengerFacade = $messengerFacade;
+        $this->mailSendStrategyPlugins = $mailSendStrategyPlugins;
     }
 
     /**
@@ -86,6 +97,13 @@ class MailHandler implements MailHandlerInterface
      */
     public function handleMail(MailTransfer $mailTransfer)
     {
+        $mailSendStrategyPlugin = $this->findMailSendStrategyPlugin($mailTransfer);
+        if ($mailSendStrategyPlugin !== null) {
+            $this->sendMailWithStrategyPlugin($mailTransfer, $mailSendStrategyPlugin);
+
+            return;
+        }
+
         $isMailTypeBuilderPluginExisted = false;
 
         foreach ($this->mailTypeBuilderPlugins as $mailTypeBuilderPlugin) {
@@ -94,7 +112,6 @@ class MailHandler implements MailHandlerInterface
             }
 
             $isMailTypeBuilderPluginExisted = true;
-            $mailTransfer = $this->setDefaultSender($mailTransfer);
             $mailTransfer = $mailTypeBuilderPlugin->build($mailTransfer);
             $this->sendMail($mailTransfer);
         }
@@ -106,11 +123,18 @@ class MailHandler implements MailHandlerInterface
 
     protected function setDefaultSender(MailTransfer $mailTransfer): MailTransfer
     {
-        $mailSenderTransfer = (new MailSenderTransfer())
+        if ($mailTransfer->getSender() !== null) {
+            return $mailTransfer;
+        }
+
+        return $mailTransfer->setSender($this->getDefaultMailSender());
+    }
+
+    public function getDefaultMailSender(): MailSenderTransfer
+    {
+        return (new MailSenderTransfer())
             ->setEmail($this->config->getSenderEmail())
             ->setName($this->config->getSenderName());
-
-        return $mailTransfer->setSender($mailSenderTransfer);
     }
 
     /**
@@ -122,10 +146,23 @@ class MailHandler implements MailHandlerInterface
      */
     protected function handleByMailTypePlugin(MailTransfer $mailTransfer): void
     {
-        if ($this->mailTypeCollection->has($this->getMailTypeNameFromTransfer($mailTransfer))) {
-            $mailTransfer = $this->buildMail($mailTransfer);
-            $this->sendMail($mailTransfer);
+        if (!$this->mailTypeCollection->has($this->getMailTypeNameFromTransfer($mailTransfer))) {
+            $this->handleNotRegisteredMailType($mailTransfer);
+
+            return;
         }
+
+        $mailTransfer = $this->buildMail($mailTransfer);
+        $this->sendMail($mailTransfer);
+    }
+
+    protected function handleNotRegisteredMailType(MailTransfer $mailTransfer): void
+    {
+        $this->getLogger()->error(sprintf(static::LOG_MESSAGE_MAIL_TYPE_NOT_REGISTERED, $this->getMailTypeNameFromTransfer($mailTransfer)));
+
+        $mailTransfer->setMailResponse(
+            (new MailResponseTransfer())->setIsSuccess(false),
+        );
     }
 
     /**
@@ -164,6 +201,7 @@ class MailHandler implements MailHandlerInterface
      */
     protected function sendMail(MailTransfer $mailTransfer)
     {
+        $mailTransfer = $this->setDefaultSender($mailTransfer);
         $mailProviders = $this->getMailProviderByMailType($mailTransfer);
 
         foreach ($mailProviders as $provider) {
@@ -175,12 +213,44 @@ class MailHandler implements MailHandlerInterface
         }
     }
 
-    protected function handleMailSendFailure(MailTransfer $mailTransfer, Throwable $throwable): void
+    protected function findMailSendStrategyPlugin(MailTransfer $mailTransfer): ?MailSendStrategyPluginInterface
+    {
+        foreach ($this->mailSendStrategyPlugins as $mailSendStrategyPlugin) {
+            if ($mailSendStrategyPlugin->isApplicable($mailTransfer)) {
+                return $mailSendStrategyPlugin;
+            }
+        }
+
+        return null;
+    }
+
+    protected function sendMailWithStrategyPlugin(
+        MailTransfer $mailTransfer,
+        MailSendStrategyPluginInterface $mailSendStrategyPlugin
+    ): void {
+        try {
+            $mailSendStrategyPlugin->sendMail($mailTransfer);
+        } catch (Throwable $throwable) {
+            $this->handleMailSendFailure($mailTransfer, $throwable);
+        }
+    }
+
+    /**
+     * @return array<string>
+     */
+    protected function getRecipientEmails(MailTransfer $mailTransfer): array
     {
         $recipientEmails = [];
         foreach ($mailTransfer->getRecipients() as $recipientTransfer) {
             $recipientEmails[] = $recipientTransfer->getEmail() ?? '';
         }
+
+        return $recipientEmails;
+    }
+
+    protected function handleMailSendFailure(MailTransfer $mailTransfer, Throwable $throwable): void
+    {
+        $recipientEmails = $this->getRecipientEmails($mailTransfer);
 
         $this->getLogger()->error(sprintf(
             static::LOG_MESSAGE_MAIL_SEND_FAILED,
@@ -232,7 +302,7 @@ class MailHandler implements MailHandlerInterface
      */
     protected function getMailTypeNameFromTransfer(MailTransfer $mailTransfer)
     {
-        $mailTypeName = $mailTransfer->requireType()->getType();
+        $mailTypeName = (string)$mailTransfer->requireType()->getType();
 
         return $mailTypeName;
     }
